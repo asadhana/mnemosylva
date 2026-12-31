@@ -1,0 +1,179 @@
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Mnemosylva — File Index</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body>
+
+  <!-- ── Sticky top bar ── -->
+  <div class="top-bar">
+    <h1>Mnemosylva</h1>
+    <form method="POST" action="{{ url_for('web.action') }}">
+      <button name="action" value="initialize">Initialize</button>
+      <label><input type="checkbox" name="clear"> Clear index</label>
+      <span style="color:#555">|</span>
+      <button name="action" value="scan">Scan</button>
+      <input type="text" name="scan_dir" placeholder="Directory (default: home)">
+      <label><input type="checkbox" name="demo"> Demo</label>
+      <button name="action" value="stop" class="btn-stop">Stop</button>
+    </form>
+  </div>
+
+  <div class="page">
+
+    <!-- ── Progress banner ── -->
+    <div id="progress-banner"
+         data-scanning="{{ 'true' if scanning else 'false' }}"
+         {% if scanning %}class="active"{% endif %}>
+      <div class="spinner"></div>
+      <div id="progress-text">
+        Scanning &mdash; <span id="progress-count">{{ progress_count }}</span> files indexed
+        <div id="progress-dir">{{ progress_dir }}</div>
+      </div>
+    </div>
+
+    <!-- ── Metadata info bar ── -->
+    <div class="meta-bar">
+      <div class="meta-card">
+        <label>Directory</label>
+        <span title="{{ meta.get('scan_dir','') }}">{{ meta.get('scan_dir', '—') }}</span>
+      </div>
+      <div class="meta-card">
+        <label>Files Indexed</label>
+        <span>{{ "{:,}".format(meta.get('file_count', 0)) if meta else '—' }}</span>
+      </div>
+      <div class="meta-card">
+        <label>Scan Started</label>
+        <span>{{ meta.get('start_time', '—') }}</span>
+      </div>
+      <div class="meta-card">
+        <label>Scan Ended</label>
+        <span>{{ meta.get('end_time', '—') }}</span>
+      </div>
+      <div class="meta-card">
+        <label>Unique Types</label>
+        <span>{{ meta.get('file_types', {})|length if meta else '—' }}</span>
+      </div>
+    </div>
+
+    <!-- ── Search + filter toolbar ── -->
+    <div class="toolbar">
+      <form method="GET" action="{{ url_for('web.index') }}" id="search-form" style="display:contents">
+        <input type="hidden" name="show_junk" value="{{ '1' if show_junk else '0' }}">
+        <input type="hidden" name="sort" value="{{ sort }}">
+        <input type="hidden" name="dir" value="{{ direction }}">
+        <input type="text" name="q" id="search-input"
+               value="{{ search_query }}" placeholder="Search filenames…" autocomplete="off">
+        <button type="submit">Search</button>
+        {% if search_query %}
+          <a href="{{ url_for('web.index', page=1, show_junk='1' if show_junk else '0', sort=sort, dir=direction) }}"
+             style="font-size:13px; color:#888; text-decoration:none;">✕ Clear</a>
+        {% endif %}
+      </form>
+
+      <span class="toolbar-sep">|</span>
+
+      <!-- Searchable extension filter -->
+      <input list="ext-list" id="ext-input" placeholder="Filter by extension…" autocomplete="off">
+      <datalist id="ext-list">
+        {% for t in types %}
+          <option value="{{ t }}">
+        {% endfor %}
+      </datalist>
+      <button class="btn-ghost" onclick="applyExtFilter()">Apply</button>
+      <button class="btn-ghost" onclick="clearExtFilter()">Show All</button>
+
+      <span class="toolbar-sep">|</span>
+
+      {% if show_junk %}
+        <a href="{{ url_for('web.index', page=1, show_junk='0', q=search_query, sort=sort, dir=direction) }}"
+           style="font-size:13px; color:#888; text-decoration:none;">Hide system files</a>
+      {% else %}
+        <a href="{{ url_for('web.index', page=1, show_junk='1', q=search_query, sort=sort, dir=direction) }}"
+           style="font-size:13px; color:#888; text-decoration:none;">Show system files</a>
+      {% endif %}
+    </div>
+
+    <!-- ── File table ── -->
+    <div class="table-wrap">
+      <div class="table-meta">
+        <span>
+          {% if search_query %}
+            <b>{{ total }}</b> result(s) for "<b>{{ search_query }}</b>"
+          {% else %}
+            <b>{{ "{:,}".format(total) }}</b> files{% if not show_junk %} (system files hidden){% endif %}
+          {% endif %}
+        </span>
+      </div>
+
+      <table>
+        <colgroup>
+          <col class="col-name">
+          <col class="col-path">
+          <col class="col-size">
+          <col class="col-modified">
+          <col class="col-actions">
+        </colgroup>
+        <thead>
+          <tr>
+            {% set cols = [('name','Name'), ('path','Path'), ('size','Size'), ('modified','Modified')] %}
+            {% for col_key, col_label in cols %}
+              {% set is_sorted = (sort == col_key) %}
+              {% set next_dir = 'asc' if (is_sorted and direction == 'desc') else 'desc' %}
+              <th {% if is_sorted %}class="sorted"{% endif %}>
+                <a href="{{ url_for('web.index', page=1, sort=col_key, dir=next_dir,
+                                    show_junk='1' if show_junk else '0', q=search_query) }}">
+                  {{ col_label }}
+                  {% if is_sorted %}{{ '▲' if direction == 'asc' else '▼' }}{% else %}<span style="color:#bbb">⇅</span>{% endif %}
+                </a>
+              </th>
+            {% endfor %}
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="file-tbody">
+          {% for f in files %}
+          {# f: (name, path, size_raw, size_label, modified, ext, dirname) #}
+          <tr class="file" data-ext="{{ f[5] }}" data-name="{{ f[0]|lower }}">
+            <td class="col-name" title="{{ f[0] }}">{{ f[0] }}</td>
+            <td class="col-path" title="{{ f[1] }}">{{ f[1] }}</td>
+            <td class="col-size">{{ f[3] }}</td>
+            <td class="col-modified">{{ f[4] }}</td>
+            <td class="col-actions">
+              <a class="link-open"   href="file://{{ f[1] }}" target="_blank">Open</a>
+              <a class="link-folder" href="file://{{ f[6] }}" target="_blank">Folder ↗</a>
+            </td>
+          </tr>
+          {% endfor %}
+          {% if not files %}
+          <tr><td colspan="5" class="no-results">No files found.</td></tr>
+          {% endif %}
+        </tbody>
+      </table>
+
+      <!-- Pagination inside the card -->
+      <div class="pagination">
+        {% if page > 1 %}
+          <a href="{{ url_for('web.index', page=page-1, show_junk='1' if show_junk else '0',
+                              q=search_query, sort=sort, dir=direction) }}">&larr; Prev</a>
+        {% else %}
+          <a class="disabled">&larr; Prev</a>
+        {% endif %}
+
+        <span>Page <b>{{ page }}</b> of <b>{{ total_pages }}</b></span>
+
+        {% if page < total_pages %}
+          <a href="{{ url_for('web.index', page=page+1, show_junk='1' if show_junk else '0',
+                              q=search_query, sort=sort, dir=direction) }}">Next &rarr;</a>
+        {% else %}
+          <a class="disabled">Next &rarr;</a>
+        {% endif %}
+      </div>
+    </div>
+
+  </div><!-- .page -->
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

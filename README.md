@@ -88,10 +88,18 @@ This section provides information for developers looking to understand, modify, 
 
 ### Project Structure
 
-*   `mnemosylva.py`: This single file contains all the Python code for the application, including:
-    *   Database setup and utility functions.
-    *   The file scanning logic.
-    *   Flask application definition and routes.
+*   `mnemosylva.py`: Thin entry point that initializes the database, opens the browser, and starts the Flask app.
+*   `app/`: Modular application package:
+    *   `__init__.py`: Flask application factory (`create_app`).
+    *   `config.py`: Default configuration constants (paths, pagination, junk filters, sort options).
+    *   `connectors/`: Storage connector abstraction (`base.py`) and local filesystem connector (`local.py`).
+    *   `db.py`: SQLite database setup, clearing, upserts, and paginated queries.
+    *   `extraction.py`: SHA-256 hashing, path/extension extraction, and display formatting helpers.
+    *   `search.py`: Parameterized filter builder, sort validation, and file type listing.
+    *   `scanning.py`: Background scan thread orchestration and scan progress/metadata state (`ScanState`, `Scanner`).
+    *   `routes.py`: Flask blueprint defining `/`, `/status`, and `/action`.
+    *   `templates/index.html`: Jinja2 HTML template for the web UI.
+    *   `static/styles.css` & `static/app.js`: Extracted stylesheet and client-side JavaScript.
 *   `file_index.db`: The SQLite database file that is created/used by the application. It's not part of the source code itself but is generated at runtime.
 *   `.gitignore`: Standard file for ignoring generated files (like `__pycache__`, `*.db`).
 *   `README.md`: Basic readme.
